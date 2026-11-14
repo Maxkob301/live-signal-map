@@ -185,3 +185,58 @@ databaseChangeLog:
             columns:
               - column:
                   name: auditorium_id
+  - changeSet:
+      id: 9
+      author: maxkob
+      changes:
+        - addColumn:
+            tableName: auditoriums
+            columns:
+              - column:
+                  name: room_code
+                  type: VARCHAR(100)
+
+        - addUniqueConstraint:
+            tableName: auditoriums
+            columnNames: room_code
+            constraintName: uk_auditoriums_room_code
+  - changeSet:
+      id: 10
+      author: maxkob
+      changes:
+        - createTable:
+            tableName: auditorium_map_regions
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+
+              - column:
+                  name: auditorium_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    referencedTableName: auditoriums
+                    referencedColumnNames: id
+                    foreignKeyName: fk_map_regions_auditorium
+
+              - column:
+                  name: region_id
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+                    unique: true
+                    uniqueConstraintName: uk_map_regions_region
+  - changeSet:
+      id: 11
+      author: maxkob
+      changes:
+        - sqlFile:
+            path: seed_floor_1_v11.sql
+            relativeToChangelogFile: true
+            encoding: UTF-8
+            splitStatements: true
+            endDelimiter: ";"

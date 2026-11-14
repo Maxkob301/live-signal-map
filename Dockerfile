@@ -25,6 +25,10 @@ RUN mv target/*.jar target/app.jar
 # ---------- Stage 2: Runtime ----------
 FROM eclipse-temurin:21-jre-jammy AS runtime
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+
 # Создаём непривилегированного пользователя
 RUN groupadd --system spring && useradd --system --gid spring spring
 

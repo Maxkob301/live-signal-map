@@ -9,6 +9,7 @@ import com.signalmap.liveSignalMap.entity.WifiMeasurement;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -29,6 +30,9 @@ public class HeatmapQueryRepositoryTest extends AbstractIntegrationTest {
     @Autowired
     private MobileMeasurementRepository mobileMeasurementRepository;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     private LocalDateTime from;
     private LocalDateTime to;
 
@@ -36,6 +40,7 @@ public class HeatmapQueryRepositoryTest extends AbstractIntegrationTest {
     void setUp() {
         wifiMeasurementRepository.deleteAll();
         mobileMeasurementRepository.deleteAll();
+        jdbcTemplate.update("DELETE FROM auditorium_map_regions");
         auditoriumRepository.deleteAll();
 
         from = LocalDateTime.of(2026, 1, 1, 0, 0);

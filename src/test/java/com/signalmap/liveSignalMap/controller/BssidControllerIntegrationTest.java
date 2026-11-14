@@ -26,6 +26,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import com.signalmap.liveSignalMap.entity.WifiMeasurement;
 import com.signalmap.liveSignalMap.repository.WifiMeasurementRepository;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 @AutoConfigureMockMvc
 class BssidControllerIntegrationTest extends AbstractIntegrationTest {
@@ -51,11 +52,15 @@ class BssidControllerIntegrationTest extends AbstractIntegrationTest {
     @Autowired
     private MobileMeasurementRepository mobileMeasurementRepository;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     @AfterEach
     void tearDown() {
         wifiMeasurementRepository.deleteAll();
         mobileMeasurementRepository.deleteAll();
         bssidMappingRepository.deleteAll();
+        jdbcTemplate.update("DELETE FROM auditorium_map_regions");
         auditoriumRepository.deleteAll();
     }
 

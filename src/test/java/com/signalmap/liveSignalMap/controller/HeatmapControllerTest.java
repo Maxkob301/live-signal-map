@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.LocalDateTime;
 
@@ -38,6 +39,9 @@ class HeatmapControllerTest extends AbstractIntegrationTest {
     @Autowired
     private MobileMeasurementRepository mobileMeasurementRepository;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     private LocalDateTime from;
     private LocalDateTime to;
 
@@ -45,6 +49,7 @@ class HeatmapControllerTest extends AbstractIntegrationTest {
     void setUp() {
         wifiMeasurementRepository.deleteAll();
         mobileMeasurementRepository.deleteAll();
+        jdbcTemplate.update("DELETE FROM auditorium_map_regions");
         auditoriumRepository.deleteAll();
 
         from = LocalDateTime.of(2026, 1, 1, 0, 0);

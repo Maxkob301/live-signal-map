@@ -5,7 +5,7 @@ services:
       dockerfile: Dockerfile
     container_name: livesignalmap-app
     ports:
-      - "8080:8080"
+      - "8081:8080"
     environment:
       # Spring профиль
       SPRING_PROFILES_ACTIVE: docker
@@ -40,7 +40,7 @@ services:
       POSTGRES_PASSWORD: signalmap
       POSTGRES_INITDB_ARGS: "--encoding=UTF-8"
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:

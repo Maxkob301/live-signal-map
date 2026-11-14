@@ -12,6 +12,7 @@ import com.signalmap.liveSignalMap.repository.BssidMappingRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -27,11 +28,15 @@ class BssidServiceTest extends AbstractIntegrationTest {
     @Autowired
     private AuditoriumRepository auditoriumRepository;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     private Auditorium auditorium;
 
     @BeforeEach
     void setUp() {
         bssidMappingRepository.deleteAll();
+        jdbcTemplate.update("DELETE FROM auditorium_map_regions");
         auditoriumRepository.deleteAll();
 
         auditorium = new Auditorium();

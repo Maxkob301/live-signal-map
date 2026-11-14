@@ -21,4 +21,7 @@ public class Auditorium {
     private String building;
 
     private Integer floor;
+
+    @Column(name = "room_code", unique = true, length = 100)
+    private String roomCode;
 }

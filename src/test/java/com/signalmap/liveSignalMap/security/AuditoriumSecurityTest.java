@@ -17,6 +17,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
+import com.signalmap.liveSignalMap.service.AuditoriumMapRegionService;
 @WebMvcTest(AuditoriumController.class)
 @Import(SecurityConfig.class)
 @TestPropertySource(properties = {
@@ -30,6 +31,9 @@ class AuditoriumSecurityTest {
 
     @MockitoBean
     private AuditoriumService auditoriumService;
+
+    @MockitoBean
+    private AuditoriumMapRegionService auditoriumMapRegionService;
 
     @Test
     void anonymousUserCannotDeleteAuditorium() throws Exception {
