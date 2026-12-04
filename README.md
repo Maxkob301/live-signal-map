@@ -24,6 +24,15 @@ Backend for Wi-Fi and mobile signal heatmap in university buildings.
 - Maven (или использовать `./mvnw`)
 
 ### Run with Docker (recommended)
+
+Скопируйте `.env.example` в `.env` и заполните `ADMIN_USERNAME` и
+`ADMIN_PASSWORD_HASH` существующим логином и BCrypt-хешем. Хеш в `.env`
+заключите в одинарные кавычки, чтобы Compose сохранил знаки `$`.
+
+Для уже запущенной базы примените окружение командой
+`docker compose up -d --no-deps --force-recreate app`.
+Справочник доступен на `http://localhost:8081/api/auditoriums/map-regions`.
+
 docker-compose up --build
 
 ### Run locally

@@ -10,6 +10,9 @@ services:
       # Spring профиль
       SPRING_PROFILES_ACTIVE: docker
 
+      ADMIN_USERNAME: "${ADMIN_USERNAME:?Set ADMIN_USERNAME in .env}"
+      ADMIN_PASSWORD_HASH: "${ADMIN_PASSWORD_HASH:?Set ADMIN_PASSWORD_HASH in .env}"
+
       # Подключение к БД (имя сервиса 'db' как хост)
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/signalmap
       SPRING_DATASOURCE_USERNAME: signalmap
@@ -23,7 +26,7 @@ services:
         condition: service_healthy
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
+      test: ["CMD", "curl", "-f", "http://localhost:8080/api/auditoriums/map-regions"]
       interval: 30s
       timeout: 3s
       retries: 3
