@@ -1,3 +1,5 @@
 databaseChangeLog:
   - include:
       file: db/changelog/changes/V1__init_schema.yaml
+  - include:
+      file: db/changelog/changes/V2__measurement_submissions.sql

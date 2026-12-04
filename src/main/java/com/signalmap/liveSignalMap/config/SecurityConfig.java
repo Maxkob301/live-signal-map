@@ -52,7 +52,9 @@ public class SecurityConfig {
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/measurements/wifi",
-                                "/api/measurements/mobile"
+                                "/api/measurements/mobile",
+                                "/api/v2/measurements/wifi",
+                                "/api/v2/measurements/mobile"
                         ).permitAll()
 
 

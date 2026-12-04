@@ -3,7 +3,9 @@ package com.signalmap.liveSignalMap.entity;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 @Entity
 @Table(name = "mobile_measurements")
@@ -30,8 +32,16 @@ public class MobileMeasurement {
     @Column(name = "upload_speed", nullable = false)
     private Double uploadSpeed;
 
-    @Column(nullable = false)
     private Integer ping;
+
+    @Column(name = "client_measurement_id")
+    private UUID clientMeasurementId;
+
+    @Column(name = "measured_at")
+    private Instant measuredAt;
+
+    @Column(name = "latency_ms")
+    private Double latencyMs;
 
     @Column(nullable = false)
     private LocalDateTime timestamp;
