@@ -2,7 +2,6 @@
 package com.signalmap.liveSignalMap.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.signalmap.liveSignalMap.config.SecurityConfig;
 import com.signalmap.liveSignalMap.dto.MobileMeasurementRequest;
 import com.signalmap.liveSignalMap.dto.MobileMeasurementResponse;
 import com.signalmap.liveSignalMap.exception.GlobalExceptionHandler;
@@ -10,6 +9,7 @@ import com.signalmap.liveSignalMap.service.MobileMeasurementService;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -24,7 +24,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(MobileMeasurementController.class)
-@Import({GlobalExceptionHandler.class, SecurityConfig.class})
+@AutoConfigureMockMvc(addFilters = false)
+@Import(GlobalExceptionHandler.class)
 class MobileMeasurementControllerTest {
 
     @Autowired

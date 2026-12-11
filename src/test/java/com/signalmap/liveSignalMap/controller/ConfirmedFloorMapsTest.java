@@ -12,6 +12,7 @@ import java.util.List;
 
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -24,7 +25,7 @@ class ConfirmedFloorMapsTest extends AbstractIntegrationTest {
 
     @Test
     void servesConfirmedAuditoriumsAndAllTheirRegionBindings() throws Exception {
-        api.perform(get("/api/auditoriums"))
+        api.perform(get("/api/auditoriums").with(httpBasic("test-admin", "test-password-123")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.floor == 2)]", hasSize(101)))
                 .andExpect(jsonPath("$[?(@.floor == 3)]", hasSize(96)))

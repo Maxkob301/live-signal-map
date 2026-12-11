@@ -1,11 +1,11 @@
 package com.signalmap.liveSignalMap.controller;
 
-import com.signalmap.liveSignalMap.config.SecurityConfig;
 import com.signalmap.liveSignalMap.exception.GlobalExceptionHandler;
 import com.signalmap.liveSignalMap.service.WifiMeasurementService;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -17,10 +17,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(WifiMeasurementController.class)
-@Import({
-        GlobalExceptionHandler.class,
-        SecurityConfig.class
-})
+@AutoConfigureMockMvc(addFilters = false)
+@Import(GlobalExceptionHandler.class)
 class WifiMeasurementControllerTest {
 
     @Autowired

@@ -20,7 +20,8 @@ import com.signalmap.liveSignalMap.entity.Auditorium;
 import com.signalmap.liveSignalMap.repository.AuditoriumRepository;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 
-@AutoConfigureMockMvc
+// Exercise the retained legacy controller and persistence through MVC without the HTTP access policy.
+@AutoConfigureMockMvc(addFilters = false)
 class MobileMeasurementIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired

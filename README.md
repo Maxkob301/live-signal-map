@@ -40,16 +40,24 @@ docker-compose up --build
 
 ## 🔌 API Endpoints
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | /api/measurements/wifi | Submit Wi-Fi measurement |
-| POST | /api/measurements/mobile | Submit mobile measurement |
-| GET | /api/heatmap/wifi | Wi-Fi heatmap |
-| GET | /api/heatmap/mobile | Mobile heatmap |
-| GET | /actuator/health | Health check |
+| Method | Endpoint | Access |
+|--------|----------|--------|
+| GET | /api/auditoriums/map-regions | Public |
+| GET | /api/heatmap/wifi | Public |
+| GET | /api/heatmap/mobile | Public |
+| POST | /api/v2/measurements/wifi | Public |
+| POST | /api/v2/measurements/mobile | Public |
+| GET | /actuator/health | Public service health status |
+| GET | /api/auditoriums, /api/auditoriums/{id} | ADMIN |
+| GET | /api/bssid, /api/bssid/{bssid} | ADMIN |
+| POST | /api/auditoriums, /api/bssid | ADMIN |
+| PUT | /api/auditoriums/{id} | ADMIN |
+| DELETE | /api/auditoriums/{id}, /api/bssid/{id} | ADMIN |
 
-### Swagger UI
-http://localhost:8080/swagger-ui.html
+Admin routes require HTTP Basic authentication. Legacy measurement POST routes,
+Swagger UI, OpenAPI and other Actuator routes are blocked. The Compose app
+healthcheck uses `GET /actuator/health`, which returns only the overall status
+and does not query PostgreSQL.
 
 ## 🧪 Testing
 
