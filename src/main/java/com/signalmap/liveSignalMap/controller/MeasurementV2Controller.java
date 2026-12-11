@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.io.IOException;
 
+import static com.signalmap.liveSignalMap.config.MeasurementBodyLimitFilter.BODY_ATTRIBUTE;
 import static com.signalmap.liveSignalMap.exception.MeasurementV2Exception.Code.INVALID_MEASUREMENT;
 
 @RestController
@@ -53,12 +54,12 @@ public class MeasurementV2Controller {
     }
 
     @PostMapping("/wifi")
-    public ResponseEntity<MeasurementV2Response> wifi(@RequestBody byte[] body) {
+    public ResponseEntity<MeasurementV2Response> wifi(@RequestAttribute(BODY_ATTRIBUTE) byte[] body) {
         return submit(body, wifiReader);
     }
 
     @PostMapping("/mobile")
-    public ResponseEntity<MeasurementV2Response> mobile(@RequestBody byte[] body) {
+    public ResponseEntity<MeasurementV2Response> mobile(@RequestAttribute(BODY_ATTRIBUTE) byte[] body) {
         return submit(body, mobileReader);
     }
 

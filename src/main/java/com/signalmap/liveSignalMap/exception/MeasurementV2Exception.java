@@ -14,6 +14,7 @@ public class MeasurementV2Exception extends RuntimeException {
     @RequiredArgsConstructor
     public enum Code {
         INVALID_MEASUREMENT(HttpStatus.BAD_REQUEST),
+        PAYLOAD_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE),
         AUDITORIUM_NOT_FOUND(HttpStatus.UNPROCESSABLE_ENTITY),
         MEASUREMENT_ID_CONFLICT(HttpStatus.CONFLICT),
         TEMPORARY_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE);

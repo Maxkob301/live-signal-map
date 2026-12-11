@@ -1,5 +1,7 @@
 package com.signalmap.liveSignalMap.controller;
 
+import com.signalmap.liveSignalMap.config.RequestLimitsProperties;
+import com.signalmap.liveSignalMap.dto.ErrorResponse;
 import com.signalmap.liveSignalMap.dto.MobileHeatmapDto;
 import com.signalmap.liveSignalMap.dto.WifiHeatmapDto;
 import com.signalmap.liveSignalMap.repository.HeatmapQueryRepository;
@@ -7,20 +9,32 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.concurrent.Semaphore;
+import java.util.function.Supplier;
 
 @RestController
 @RequestMapping("/api/heatmap")
-@RequiredArgsConstructor
 @Tag(name = "Heatmap", description = "Aggregated signal data for map visualization")
 public class HeatmapController {
 
     private final HeatmapQueryRepository heatmapRepository;
+    private final Semaphore aggregationSlots;
+    private final String retryAfter;
+
+    public HeatmapController(HeatmapQueryRepository heatmapRepository, RequestLimitsProperties limits) {
+        this.heatmapRepository = heatmapRepository;
+        this.aggregationSlots = new Semaphore(limits.heatmapMaxConcurrent());
+        this.retryAfter = Integer.toString(limits.heatmapRetryAfterSeconds());
+    }
 
     @GetMapping("/wifi")
     @Operation(summary = "Get Wi-Fi heatmap",
@@ -33,7 +47,7 @@ public class HeatmapController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to
     ) {
-        return heatmapRepository.getWifiHeatmap(from, to);
+        return aggregate(() -> heatmapRepository.getWifiHeatmap(from, to));
     }
 
     @GetMapping("/mobile")
@@ -43,6 +57,28 @@ public class HeatmapController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to
     ) {
-        return heatmapRepository.getMobileHeatmap(from, to);
+        return aggregate(() -> heatmapRepository.getMobileHeatmap(from, to));
+    }
+
+    private <T> List<T> aggregate(Supplier<List<T>> operation) {
+        if (!aggregationSlots.tryAcquire()) {
+            throw new AggregationBusyException();
+        }
+        try {
+            return operation.get();
+        } finally {
+            aggregationSlots.release();
+        }
+    }
+
+    @ExceptionHandler(AggregationBusyException.class)
+    ResponseEntity<ErrorResponse> aggregationBusy() {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, retryAfter)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(ErrorResponse.of(HttpStatus.SERVICE_UNAVAILABLE, "Heatmap aggregation is busy", null));
+    }
+
+    private static class AggregationBusyException extends RuntimeException {
     }
 }

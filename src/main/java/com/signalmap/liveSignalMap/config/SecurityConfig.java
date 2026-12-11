@@ -1,6 +1,7 @@
 
 package com.signalmap.liveSignalMap.config;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -10,6 +11,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -21,7 +23,7 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(
-            HttpSecurity http
+            HttpSecurity http, RequestLimitsProperties limits, ObjectMapper objectMapper
     ) throws Exception {
 
         http
@@ -67,6 +69,7 @@ public class SecurityConfig {
                         .anyRequest().denyAll()
                 )
 
+                .addFilterAfter(new MeasurementBodyLimitFilter(limits, objectMapper), AuthorizationFilter.class)
                 .httpBasic(basic -> {});
 
         return http.build();
