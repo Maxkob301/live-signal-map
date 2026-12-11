@@ -3,3 +3,5 @@ databaseChangeLog:
       file: db/changelog/changes/V1__init_schema.yaml
   - include:
       file: db/changelog/changes/V2__measurement_submissions.sql
+  - include:
+      file: db/changelog/changes/seed_str20_floors_2_4.sql
