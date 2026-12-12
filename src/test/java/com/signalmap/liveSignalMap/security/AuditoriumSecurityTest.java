@@ -7,6 +7,7 @@ import com.signalmap.liveSignalMap.LiveSignalMapApplication;
 import com.signalmap.liveSignalMap.controller.AuditoriumController;
 import com.signalmap.liveSignalMap.controller.HeatmapController;
 import com.signalmap.liveSignalMap.dto.MeasurementV2Response;
+import com.signalmap.liveSignalMap.exception.MeasurementV2Exception;
 import com.signalmap.liveSignalMap.repository.HeatmapQueryRepository;
 import com.signalmap.liveSignalMap.repository.MeasurementSubmissionRepository;
 import com.signalmap.liveSignalMap.service.AuditoriumMapRegionService;
@@ -117,9 +118,9 @@ class AuditoriumSecurityTest {
         Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
         var response = new MeasurementV2Response(id, 1L, timestamp, timestamp, 1L,
                 MeasurementV2Response.MappingStatus.MAPPED);
-        when(measurementV2Service.submit(any())).thenReturn(new MeasurementV2Service.SubmissionResult(true, response));
+        when(measurementV2Service.submit(any(), any())).thenReturn(new MeasurementV2Service.SubmissionResult(true, response));
 
-        mockMvc.perform(post("/api/v2/measurements/{network}", network)
+        mockMvc.perform(post("/api/v2/measurements/{network}", network).header("X-Installation-Id", INSTALLATION_ID)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(measurementBody(network)))
                 .andExpect(status().isCreated())
@@ -229,7 +230,7 @@ class AuditoriumSecurityTest {
         String body = measurementBody(network);
         body += " ".repeat(size - body.length());
         if (expectedStatus == 201) {
-            when(measurementV2Service.submit(any())).thenReturn(new MeasurementV2Service.SubmissionResult(true, null));
+            when(measurementV2Service.submit(any(), any())).thenReturn(new MeasurementV2Service.SubmissionResult(true, null));
         }
 
         var result = mockMvc.perform(measurementRequest(network, -1).content(body))
@@ -238,7 +239,7 @@ class AuditoriumSecurityTest {
             result.andExpect(jsonPath("$.code").value("PAYLOAD_TOO_LARGE"));
             verifyNoInteractions(measurementV2Service);
         } else {
-            verify(measurementV2Service).submit(any());
+            verify(measurementV2Service).submit(any(), any());
         }
     }
 
@@ -264,7 +265,7 @@ class AuditoriumSecurityTest {
             case "duplicate" -> valid.replace("\"operator\":", "\"operator\": \"MTS\", \"operator\":");
             default -> throw new IllegalArgumentException(scenario);
         };
-        mockMvc.perform(post("/api/v2/measurements/mobile").contentType(MediaType.APPLICATION_JSON).content(body))
+        mockMvc.perform(post("/api/v2/measurements/mobile").header("X-Installation-Id", INSTALLATION_ID).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_MEASUREMENT"));
         verifyNoInteractions(measurementV2Service);
@@ -349,9 +350,9 @@ class AuditoriumSecurityTest {
 
                 mockMvc.perform(get("/api/auditoriums/map-regions")).andExpect(status().isOk());
                 mockMvc.perform(get("/actuator/health")).andExpect(status().isOk());
-                when(measurementV2Service.submit(any()))
+                when(measurementV2Service.submit(any(), any()))
                         .thenReturn(new MeasurementV2Service.SubmissionResult(true, null));
-                mockMvc.perform(post("/api/v2/measurements/wifi")
+                mockMvc.perform(post("/api/v2/measurements/wifi").header("X-Installation-Id", INSTALLATION_ID)
                                 .contentType(MediaType.APPLICATION_JSON).content(measurementBody("wifi")))
                         .andExpect(status().isCreated());
 
@@ -398,9 +399,40 @@ class AuditoriumSecurityTest {
         }
     }
 
+    private static final String INSTALLATION_ID = "3a60a5c4-a219-43b7-84f4-dbd60e1d3043";
+
+    @ParameterizedTest
+    @ValueSource(strings = {"wifi", "mobile"})
+    void rejectsMissingInvalidAndRepeatedInstallationHeader(String network) throws Exception {
+        for (String value : List.of("", "1-1-4-8-1", INSTALLATION_ID.toUpperCase(java.util.Locale.ROOT),
+                "3a60a5c4-a219-13b7-84f4-dbd60e1d3043", "3a60a5c4-a219-43b7-74f4-dbd60e1d3043")) {
+            mockMvc.perform(post("/api/v2/measurements/{network}", network).contentType(MediaType.APPLICATION_JSON)
+                            .header("X-Installation-Id", value).content(measurementBody(network)))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INSTALLATION_ID"));
+        }
+        mockMvc.perform(post("/api/v2/measurements/{network}", network).contentType(MediaType.APPLICATION_JSON)
+                        .content(measurementBody(network)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INSTALLATION_ID"));
+        mockMvc.perform(post("/api/v2/measurements/{network}", network).contentType(MediaType.APPLICATION_JSON)
+                        .header("X-Installation-Id", INSTALLATION_ID, INSTALLATION_ID).content(measurementBody(network)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INSTALLATION_ID"));
+        verifyNoInteractions(measurementV2Service);
+    }
+
+    @Test
+    void returnsQuotaErrorAndRetryAfter() throws Exception {
+        when(measurementV2Service.submit(any(), org.mockito.ArgumentMatchers.eq(UUID.fromString(INSTALLATION_ID))))
+                .thenThrow(new MeasurementV2Exception(MeasurementV2Exception.Code.MEASUREMENT_QUOTA_EXCEEDED, 86_400));
+        mockMvc.perform(post("/api/v2/measurements/wifi").contentType(MediaType.APPLICATION_JSON)
+                        .header("X-Installation-Id", INSTALLATION_ID).content(measurementBody("wifi")))
+                .andExpect(status().isTooManyRequests()).andExpect(header().string("Retry-After", "86400"))
+                .andExpect(jsonPath("$.code").value("MEASUREMENT_QUOTA_EXCEEDED"));
+    }
+
     private MeasurementRequestBuilder measurementRequest(String network, long length) {
         return new MeasurementRequestBuilder(length)
                 .uri("/api/v2/measurements/{network}", network)
+                .header("X-Installation-Id", INSTALLATION_ID)
                 .contentType(MediaType.APPLICATION_JSON);
     }
 

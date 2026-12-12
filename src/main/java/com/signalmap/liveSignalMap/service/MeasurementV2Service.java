@@ -1,5 +1,6 @@
 package com.signalmap.liveSignalMap.service;
 
+import com.signalmap.liveSignalMap.config.MeasurementQuotaProperties;
 import com.signalmap.liveSignalMap.dto.MeasurementV2Request;
 import com.signalmap.liveSignalMap.dto.MeasurementV2Response;
 import com.signalmap.liveSignalMap.exception.MeasurementV2Exception;
@@ -27,14 +28,17 @@ import static com.signalmap.liveSignalMap.exception.MeasurementV2Exception.Code.
 @RequiredArgsConstructor
 public class MeasurementV2Service {
 
+    private static final Duration DAY = Duration.ofHours(24);
+    private static final Duration MINUTE = Duration.ofSeconds(60);
     private static final Duration MAX_FUTURE_SKEW = Duration.ofMinutes(5);
     private static final Set<String> INVALID_BSSIDS = Set.of(
             "00:00:00:00:00:00", "02:00:00:00:00:00", "ff:ff:ff:ff:ff:ff");
 
     private final MeasurementSubmissionRepository repository;
+    private final MeasurementQuotaProperties quota;
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public SubmissionResult submit(MeasurementV2Request request) {
+    public SubmissionResult submit(MeasurementV2Request request, UUID installationId) {
         UUID id = UUID.fromString(request.clientMeasurementId());
         var metrics = new Metrics(measurementTime(request.measuredAt()), metric(request.downloadSpeed()),
                 metric(request.uploadSpeed()), request.latencyMs() == null ? null : metric(request.latencyMs()));
@@ -47,9 +51,10 @@ public class MeasurementV2Service {
                 }
                 byte[] hash = fingerprint(metrics, bssid, String.valueOf(wifi.rssi()));
                 if (!repository.reserve(id, "WIFI", hash)) {
-                    yield replay(id, "WIFI", hash);
+                    yield replay(id, "WIFI", hash, installationId);
                 }
                 validateNewMeasurementTime(metrics.measuredAt());
+                enforceQuota(id, installationId);
                 yield new SubmissionResult(true, repository.insertWifi(id, metrics, bssid, wifi.rssi()));
             }
             case MeasurementV2Request.Mobile mobile -> {
@@ -60,9 +65,10 @@ public class MeasurementV2Service {
                 }
                 byte[] hash = fingerprint(metrics, operator, mobile.auditoriumId().toString());
                 if (!repository.reserve(id, "MOBILE", hash)) {
-                    yield replay(id, "MOBILE", hash);
+                    yield replay(id, "MOBILE", hash, installationId);
                 }
                 validateNewMeasurementTime(metrics.measuredAt());
+                enforceQuota(id, installationId);
                 if (!repository.lockAuditorium(mobile.auditoriumId())) {
                     throw new MeasurementV2Exception(AUDITORIUM_NOT_FOUND);
                 }
@@ -71,10 +77,31 @@ public class MeasurementV2Service {
         };
     }
 
-    private SubmissionResult replay(UUID id, String transport, byte[] hash) {
+    private void enforceQuota(UUID id, UUID installationId) {
+        // Lock order: measurement UUID, installation row, then the measurement's foreign keys.
+        repository.lockInstallation(installationId);
+        Instant now = repository.quotaTime();
+        long retryAfter = Math.max(waitSeconds(installationId, now, DAY, quota.dailyLimit()),
+                waitSeconds(installationId, now, MINUTE, quota.minuteLimit()));
+        if (retryAfter > 0) {
+            throw new MeasurementV2Exception(MEASUREMENT_QUOTA_EXCEEDED, retryAfter);
+        }
+        repository.markAccepted(id, installationId, now);
+    }
+
+    private long waitSeconds(UUID installationId, Instant now, Duration window, int limit) {
+        return repository.quotaThreshold(installationId, now.minus(window), limit)
+                .map(acceptedAt -> {
+                    Duration wait = Duration.between(now, acceptedAt.plus(window));
+                    return wait.getSeconds() + (wait.getNano() == 0 ? 0 : 1);
+                }).orElse(0L);
+    }
+
+    private SubmissionResult replay(UUID id, String transport, byte[] hash, UUID installationId) {
         // Отдельный SELECT видит победившую транзакцию после ожидания в INSERT при READ COMMITTED.
         var existing = repository.findSubmission(id);
-        if (!existing.transport().equals(transport) || !MessageDigest.isEqual(existing.hash(), hash)) {
+        if (!installationId.equals(existing.installationId()) || !existing.transport().equals(transport)
+                || !MessageDigest.isEqual(existing.hash(), hash)) {
             throw new MeasurementV2Exception(MEASUREMENT_ID_CONFLICT);
         }
         return new SubmissionResult(false, repository.findMeasurement(id, transport));

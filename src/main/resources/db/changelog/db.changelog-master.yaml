@@ -5,3 +5,5 @@ databaseChangeLog:
       file: db/changelog/changes/V2__measurement_submissions.sql
   - include:
       file: db/changelog/changes/seed_str20_floors_2_4.sql
+  - include:
+      file: db/changelog/changes/V3__installation_quota.sql
