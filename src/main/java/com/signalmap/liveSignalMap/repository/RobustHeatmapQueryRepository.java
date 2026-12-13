@@ -28,6 +28,7 @@ public class RobustHeatmapQueryRepository {
 
     // Accumulate decimal weights. The relative tolerance covers rounding in square roots,
     // including equivalent sums of different roots when the configured cap is above 2.
+    // For n >= 4 a cap of at most 2 always applies, so there is no square root to evaluate.
     private static final String AGGREGATE = """
             WITH eligible AS (
                 %s
@@ -49,7 +50,13 @@ public class RobustHeatmapQueryRepository {
                 HAVING sum(measurement_count) >= 3
             ), weights_by_value AS (
                 SELECT i.auditorium_id, i.operator, metric, median,
-                       sum(LEAST(sqrt(CAST(available AS numeric(59,40))), :maxWeight)) AS weight
+                       sum(LEAST(CASE available
+                           WHEN 1 THEN CAST(1 AS numeric)
+                           WHEN 2 THEN sqrt(CAST(2 AS numeric(59,40)))
+                           WHEN 3 THEN sqrt(CAST(3 AS numeric(59,40)))
+                           ELSE CASE WHEN :maxWeight <= 2 THEN CAST(2 AS numeric)
+                                     ELSE sqrt(CAST(available AS numeric(59,40))) END
+                       END, :maxWeight)) AS weight
                 FROM installations i
                 JOIN sample_counts c ON c.auditorium_id = i.auditorium_id
                     AND c.operator IS NOT DISTINCT FROM i.operator
@@ -63,12 +70,13 @@ public class RobustHeatmapQueryRepository {
                 GROUP BY i.auditorium_id, i.operator, metric, median
             ), distribution AS (
                 SELECT *,
-                       2 * sum(weight) OVER (metric_partition ORDER BY median ROWS UNBOUNDED PRECEDING)
+                       2 * sum(weight) OVER running_weight
                            - sum(weight) OVER metric_partition AS distance,
                        sum(weight) OVER metric_partition * 1e-25 AS tolerance,
-                       lead(median) OVER (metric_partition ORDER BY median) AS next_median
+                       lead(median) OVER running_weight AS next_median
                 FROM weights_by_value
-                WINDOW metric_partition AS (PARTITION BY auditorium_id, operator, metric)
+                WINDOW metric_partition AS (PARTITION BY auditorium_id, operator, metric),
+                       running_weight AS (metric_partition ORDER BY median ROWS UNBOUNDED PRECEDING)
             ), medians AS (
                 SELECT DISTINCT ON (auditorium_id, operator, metric) auditorium_id, operator, metric,
                        CASE WHEN abs(distance) <= tolerance AND next_median IS NOT NULL
