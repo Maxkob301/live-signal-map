@@ -9,6 +9,7 @@ import com.signalmap.liveSignalMap.controller.HeatmapController;
 import com.signalmap.liveSignalMap.dto.MeasurementV2Response;
 import com.signalmap.liveSignalMap.exception.MeasurementV2Exception;
 import com.signalmap.liveSignalMap.repository.HeatmapQueryRepository;
+import com.signalmap.liveSignalMap.repository.RobustHeatmapQueryRepository;
 import com.signalmap.liveSignalMap.repository.MeasurementSubmissionRepository;
 import com.signalmap.liveSignalMap.service.AuditoriumMapRegionService;
 import com.signalmap.liveSignalMap.service.AuditoriumService;
@@ -85,6 +86,7 @@ class AuditoriumSecurityTest {
     @MockitoBean private AuditoriumMapRegionService auditoriumMapRegionService;
     @MockitoBean private BssidService bssidService;
     @MockitoBean private HeatmapQueryRepository heatmapRepository;
+    @MockitoBean private RobustHeatmapQueryRepository robustHeatmapRepository;
     @MockitoBean private MeasurementV2Service measurementV2Service;
     @MockitoBean private WifiMeasurementService wifiMeasurementService;
     @MockitoBean private MobileMeasurementService mobileMeasurementService;
@@ -345,6 +347,13 @@ class AuditoriumSecurityTest {
                                     .andReturn())
                             .get(5, TimeUnit.SECONDS);
                 }
+                for (String network : List.of("wifi", "mobile")) {
+                    mockMvc.perform(get("/api/v2/heatmap/{network}", network)
+                                    .param("from", nextFrom.toString()).param("to", "2026-02-01T00:00:00"))
+                            .andExpect(status().isServiceUnavailable())
+                            .andExpect(header().string("Retry-After", "5"));
+                }
+                verifyNoInteractions(robustHeatmapRepository);
                 verify(heatmapRepository, times(2)).getWifiHeatmap(any(), any());
                 verify(heatmapRepository, times(2)).getMobileHeatmap(any(), any());
 
@@ -361,6 +370,9 @@ class AuditoriumSecurityTest {
                 assertThat(executor.submit(() -> heatmapStatus("wifi", nextFrom.toString()))
                         .get(5, TimeUnit.SECONDS)).isEqualTo(200);
 
+                mockMvc.perform(get("/api/v2/heatmap/wifi")
+                                .param("from", nextFrom.toString()).param("to", "2026-02-01T00:00:00"))
+                        .andExpect(status().isOk());
                 releaseOthers.countDown();
                 for (Future<Integer> pending : List.of(wifi, mobile, otherMobile)) {
                     assertThat(pending.get(5, TimeUnit.SECONDS)).isEqualTo(200);
@@ -370,6 +382,17 @@ class AuditoriumSecurityTest {
                 releaseOthers.countDown();
             }
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"wifi", "mobile"})
+    void robustHeatmapAllowsOnlyGet(String network) throws Exception {
+        mockMvc.perform(get("/api/v2/heatmap/{network}", network)
+                        .param("from", "2026-01-01T00:00:00").param("to", "2026-02-01T00:00:00"))
+                .andExpect(status().isOk())
+                .andExpect(handler().handlerType(HeatmapController.class));
+        mockMvc.perform(post("/api/v2/heatmap/{network}", network).with(user("admin").roles("ADMIN")))
+                .andExpect(status().isForbidden());
     }
 
     private int heatmapStatus(String network, String from) throws Exception {

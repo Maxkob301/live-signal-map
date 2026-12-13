@@ -41,6 +41,8 @@ public class SecurityConfig {
                                 "/api/auditoriums/map-regions",
                                 "/api/heatmap/wifi",
                                 "/api/heatmap/mobile",
+                                "/api/v2/heatmap/wifi",
+                                "/api/v2/heatmap/mobile",
                                 "/actuator/health"
                         ).permitAll()
                         .requestMatchers(
