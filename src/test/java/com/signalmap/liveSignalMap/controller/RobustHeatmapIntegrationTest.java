@@ -225,7 +225,7 @@ class RobustHeatmapIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void blockedPostgresAggregationSharesItsSlotWithBothApiVersions() throws Exception {
+    void blockedPostgresAggregationHoldsSlotForOtherV2Requests() throws Exception {
         try (var executor = Executors.newSingleThreadExecutor();
              var lockConnection = dataSource.getConnection();
              var statement = lockConnection.createStatement()) {
@@ -242,11 +242,14 @@ class RobustHeatmapIntegrationTest extends AbstractIntegrationTest {
                               AND query LIKE 'WITH eligible AS (%'
                         )
                         """, Boolean.class)));
-                for (String path : List.of("/api/heatmap/mobile", "/api/v2/heatmap/mobile")) {
-                    mvc.perform(get(path).param("from", FROM.toString()).param("to", TO.toString()))
-                            .andExpect(status().isServiceUnavailable())
-                            .andExpect(header().string("Retry-After", "5"));
-                }
+                mvc.perform(get("/api/v2/heatmap/mobile").param("from", FROM.toString()).param("to", TO.toString()))
+                        .andExpect(status().isServiceUnavailable())
+                        .andExpect(header().string("Retry-After", "5"));
+                mvc.perform(get("/api/heatmap/mobile").param("from", FROM.toString()).param("to", TO.toString()))
+                        .andExpect(status().isUnauthorized());
+                mvc.perform(get("/api/heatmap/mobile").param("from", FROM.toString()).param("to", TO.toString())
+                                .with(user("admin").roles("ADMIN")))
+                        .andExpect(status().isForbidden());
                 mvc.perform(post("/api/v2/heatmap/wifi").with(user("admin").roles("ADMIN")))
                         .andExpect(status().isForbidden());
             } finally {

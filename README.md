@@ -43,8 +43,9 @@ docker-compose up --build
 | Method | Endpoint | Access |
 |--------|----------|--------|
 | GET | /api/auditoriums/map-regions | Public |
-| GET | /api/heatmap/wifi | Public |
-| GET | /api/heatmap/mobile | Public |
+| GET | /api/v2/heatmap/wifi | Public |
+| GET | /api/v2/heatmap/mobile | Public |
+| GET | /api/heatmap/wifi, /api/heatmap/mobile | Blocked for all clients |
 | POST | /api/v2/measurements/wifi | Public |
 | POST | /api/v2/measurements/mobile | Public |
 | GET | /actuator/health | Public service health status |
@@ -53,6 +54,9 @@ docker-compose up --build
 | POST | /api/auditoriums, /api/bssid | ADMIN |
 | PUT | /api/auditoriums/{id} | ADMIN |
 | DELETE | /api/auditoriums/{id}, /api/bssid/{id} | ADMIN |
+
+The legacy heatmap routes return HTTP 401 to anonymous clients and HTTP 403 to
+authenticated clients, including ADMIN.
 
 Admin routes require HTTP Basic authentication. Legacy measurement POST routes,
 Swagger UI, OpenAPI and other Actuator routes are blocked. The Compose app

@@ -36,11 +36,10 @@ public class SecurityConfig {
                 )
 
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/api/heatmap/wifi", "/api/heatmap/mobile").denyAll()
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/auditoriums/map-regions",
-                                "/api/heatmap/wifi",
-                                "/api/heatmap/mobile",
                                 "/api/v2/heatmap/wifi",
                                 "/api/v2/heatmap/mobile",
                                 "/actuator/health"

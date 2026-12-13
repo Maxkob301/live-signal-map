@@ -104,13 +104,13 @@ class AuditoriumSecurityTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"wifi", "mobile"})
-    void anonymousUserCanReadHeatmaps(String network) throws Exception {
-        mockMvc.perform(get("/api/heatmap/{network}", network)
-                        .param("from", "2026-01-01T00:00:00")
-                        .param("to", "2026-01-02T00:00:00"))
-                .andExpect(status().isOk())
-                .andExpect(handler().handlerType(HeatmapController.class))
-                .andExpect(content().json("[]"));
+    void legacyHeatmapsAreDeniedBeforeAggregationEvenForAdmin(String network) throws Exception {
+        mockMvc.perform(legacyHeatmapRequest(network))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(legacyHeatmapRequest(network).with(httpBasic("test-admin", "test-password-123")))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(heatmapRepository, robustHeatmapRepository);
     }
 
     @ParameterizedTest
@@ -308,7 +308,7 @@ class AuditoriumSecurityTest {
         CountDownLatch releaseOthers = new CountDownLatch(1);
         LocalDateTime fourthFrom = LocalDateTime.parse("2026-01-03T00:00:00");
         LocalDateTime nextFrom = LocalDateTime.parse("2026-01-04T00:00:00");
-        when(heatmapRepository.getWifiHeatmap(any(), any())).thenAnswer(call -> {
+        when(robustHeatmapRepository.getWifiHeatmap(any(), any())).thenAnswer(call -> {
             LocalDateTime from = call.getArgument(0);
             if (from.equals(nextFrom)) {
                 return List.of();
@@ -324,7 +324,7 @@ class AuditoriumSecurityTest {
             }
             return List.of();
         });
-        when(heatmapRepository.getMobileHeatmap(any(), any())).thenAnswer(call -> {
+        when(robustHeatmapRepository.getMobileHeatmap(any(), any())).thenAnswer(call -> {
             entered.countDown();
             assertThat(releaseOthers.await(20, TimeUnit.SECONDS)).isTrue();
             return List.of();
@@ -348,14 +348,14 @@ class AuditoriumSecurityTest {
                             .get(5, TimeUnit.SECONDS);
                 }
                 for (String network : List.of("wifi", "mobile")) {
-                    mockMvc.perform(get("/api/v2/heatmap/{network}", network)
-                                    .param("from", nextFrom.toString()).param("to", "2026-02-01T00:00:00"))
-                            .andExpect(status().isServiceUnavailable())
-                            .andExpect(header().string("Retry-After", "5"));
+                    mockMvc.perform(legacyHeatmapRequest(network))
+                            .andExpect(status().isUnauthorized());
+                    mockMvc.perform(legacyHeatmapRequest(network).with(user("admin").roles("ADMIN")))
+                            .andExpect(status().isForbidden());
                 }
-                verifyNoInteractions(robustHeatmapRepository);
-                verify(heatmapRepository, times(2)).getWifiHeatmap(any(), any());
-                verify(heatmapRepository, times(2)).getMobileHeatmap(any(), any());
+                verifyNoInteractions(heatmapRepository);
+                verify(robustHeatmapRepository, times(2)).getWifiHeatmap(any(), any());
+                verify(robustHeatmapRepository, times(2)).getMobileHeatmap(any(), any());
 
                 mockMvc.perform(get("/api/auditoriums/map-regions")).andExpect(status().isOk());
                 mockMvc.perform(get("/actuator/health")).andExpect(status().isOk());
@@ -370,9 +370,6 @@ class AuditoriumSecurityTest {
                 assertThat(executor.submit(() -> heatmapStatus("wifi", nextFrom.toString()))
                         .get(5, TimeUnit.SECONDS)).isEqualTo(200);
 
-                mockMvc.perform(get("/api/v2/heatmap/wifi")
-                                .param("from", nextFrom.toString()).param("to", "2026-02-01T00:00:00"))
-                        .andExpect(status().isOk());
                 releaseOthers.countDown();
                 for (Future<Integer> pending : List.of(wifi, mobile, otherMobile)) {
                     assertThat(pending.get(5, TimeUnit.SECONDS)).isEqualTo(200);
@@ -390,7 +387,8 @@ class AuditoriumSecurityTest {
         mockMvc.perform(get("/api/v2/heatmap/{network}", network)
                         .param("from", "2026-01-01T00:00:00").param("to", "2026-02-01T00:00:00"))
                 .andExpect(status().isOk())
-                .andExpect(handler().handlerType(HeatmapController.class));
+                .andExpect(handler().handlerType(HeatmapController.class))
+                .andExpect(content().json("[]"));
         mockMvc.perform(post("/api/v2/heatmap/{network}", network).with(user("admin").roles("ADMIN")))
                 .andExpect(status().isForbidden());
     }
@@ -400,7 +398,12 @@ class AuditoriumSecurityTest {
     }
 
     private MockHttpServletRequestBuilder heatmapRequest(String network, String from) {
-        return get("/api/heatmap/{network}", network).param("from", from).param("to", "2026-02-01T00:00:00");
+        return get("/api/v2/heatmap/{network}", network).param("from", from).param("to", "2026-02-01T00:00:00");
+    }
+
+    private MockHttpServletRequestBuilder legacyHeatmapRequest(String network) {
+        return get("/api/heatmap/{network}", network)
+                .param("from", "2026-01-01T00:00:00").param("to", "2026-02-01T00:00:00");
     }
 
     private static class MeasurementRequestBuilder extends AbstractMockHttpServletRequestBuilder<MeasurementRequestBuilder> {

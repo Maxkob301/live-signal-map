@@ -14,6 +14,7 @@ import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -22,6 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ConfirmedFloorMapsTest extends AbstractIntegrationTest {
     @Autowired private MockMvc api;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private HeatmapController heatmapController;
 
     @Test
     void servesConfirmedAuditoriumsAndAllTheirRegionBindings() throws Exception {
@@ -56,8 +58,9 @@ class ConfirmedFloorMapsTest extends AbstractIntegrationTest {
                        (?, 'Synthetic', 80, 20, 14, '2026-01-15T12:15:00Z'),
                        (?, 'Synthetic', 60, 15, 13, '2026-01-15T12:30:00Z')
                 """, id, id, id);
+        var legacyHeatmap = standaloneSetup(heatmapController).build();
         for (String transport : List.of("wifi", "mobile")) {
-            api.perform(get("/api/heatmap/" + transport)
+            legacyHeatmap.perform(get("/api/heatmap/" + transport)
                             .param("from", "2026-01-01T00:00:00Z").param("to", "2026-02-01T00:00:00Z"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$", hasSize(1)))

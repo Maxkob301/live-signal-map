@@ -32,6 +32,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 
 @AutoConfigureMockMvc
 @TestPropertySource(properties = "spring.datasource.hikari.connection-init-sql=SET TIME ZONE 'Asia/Tokyo'")
@@ -43,6 +44,7 @@ class MeasurementV2IntegrationTest extends AbstractIntegrationTest {
 
     @MockitoSpyBean MeasurementSubmissionRepository submissions;
     @Autowired MockMvc mvc;
+    @Autowired HeatmapController heatmapController;
     @Autowired ObjectMapper mapper;
     @Autowired JdbcTemplate jdbc;
     @Autowired DataSource dataSource;
@@ -515,7 +517,8 @@ class MeasurementV2IntegrationTest extends AbstractIntegrationTest {
     }
 
     private JsonNode heatmap(String transport, long room, String from, String to) throws Exception {
-        MvcResult result = mvc.perform(get("/api/heatmap/" + transport).param("from", from).param("to", to)).andReturn();
+        MvcResult result = standaloneSetup(heatmapController).build()
+                .perform(get("/api/heatmap/" + transport).param("from", from).param("to", to)).andReturn();
         assertThat(result.getResponse().getStatus()).isEqualTo(200);
         for (JsonNode entry : json(result)) {
             if (entry.path("auditoriumId").asLong() == room) {

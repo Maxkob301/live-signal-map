@@ -8,9 +8,8 @@ import com.signalmap.liveSignalMap.dto.MobileHeatmapV2Dto;
 import com.signalmap.liveSignalMap.dto.WifiHeatmapV2Dto;
 import com.signalmap.liveSignalMap.repository.HeatmapQueryRepository;
 import com.signalmap.liveSignalMap.repository.RobustHeatmapQueryRepository;
+import io.swagger.v3.oas.annotations.Hidden;
 import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.responses.ApiResponse;
-import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpHeaders;
@@ -44,12 +43,7 @@ public class HeatmapController {
     }
 
     @GetMapping("/heatmap/wifi")
-    @Operation(summary = "Get Wi-Fi heatmap",
-            description = "Returns average Wi-Fi metrics per auditorium. Only auditoriums with 3+ measurements are included.")
-    @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Heatmap data returned"),
-            @ApiResponse(responseCode = "400", description = "Invalid date format")
-    })
+    @Hidden
     public List<WifiHeatmapDto> getWifi(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to
@@ -58,8 +52,7 @@ public class HeatmapController {
     }
 
     @GetMapping("/heatmap/mobile")
-    @Operation(summary = "Get mobile heatmap",
-            description = "Returns average mobile metrics per auditorium and operator. Only groups with 3+ measurements are included.")
+    @Hidden
     public List<MobileHeatmapDto> getMobile(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to
