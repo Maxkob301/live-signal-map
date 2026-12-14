@@ -3,6 +3,8 @@ package com.signalmap.liveSignalMap.controller;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.signalmap.liveSignalMap.AbstractIntegrationTest;
+import com.signalmap.liveSignalMap.repository.MeasurementSubmissionRepository;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import liquibase.integration.spring.SpringLiquibase;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -20,14 +22,17 @@ import javax.sql.DataSource;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.Mockito.doAnswer;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 
 @AutoConfigureMockMvc
 @TestPropertySource(properties = "spring.datasource.hikari.connection-init-sql=SET TIME ZONE 'Asia/Tokyo'")
@@ -35,7 +40,11 @@ class MeasurementV2IntegrationTest extends AbstractIntegrationTest {
 
     private static final String MEASURED_AT = "2024-06-01T10:15:30.123456Z";
 
+    private final UUID installation = UUID.randomUUID();
+
+    @MockitoSpyBean MeasurementSubmissionRepository submissions;
     @Autowired MockMvc mvc;
+    @Autowired HeatmapController heatmapController;
     @Autowired ObjectMapper mapper;
     @Autowired JdbcTemplate jdbc;
     @Autowired DataSource dataSource;
@@ -50,6 +59,9 @@ class MeasurementV2IntegrationTest extends AbstractIntegrationTest {
         JsonNode response = send("wifi", wifi(id, "Aa:77:00:00:00:01", "12.123456789"), 201);
 
         assertThat(response.path("clientMeasurementId").asText()).isEqualTo(id.toString());
+        assertThat(response.has("installationId")).isFalse();
+        assertThat(jdbc.queryForObject("SELECT installation_id FROM measurement_submissions WHERE client_measurement_id = ?",
+                UUID.class, id)).isEqualTo(installation);
         assertThat(response.path("measuredAt").asText()).isEqualTo(MEASURED_AT);
         assertThat(Instant.parse(response.path("receivedAt").asText())).isBetween(before, databaseTime());
         assertThat(response.path("mappingStatus").asText()).isEqualTo("MAPPED");
@@ -134,6 +146,8 @@ class MeasurementV2IntegrationTest extends AbstractIntegrationTest {
         UUID id = UUID.randomUUID();
         String bssid = "aa:77:00:00:00:05";
         String request = wifi(id, bssid, "1");
+        freezeQuotaTime();
+        fillMinute(19);
         jdbc.execute("ALTER TABLE wifi_measurements ADD CONSTRAINT force_v2_test_failure CHECK (bssid <> '" + bssid + "')");
         try {
             assertError("wifi", request, 500, "INTERNAL_ERROR");
@@ -141,7 +155,9 @@ class MeasurementV2IntegrationTest extends AbstractIntegrationTest {
         } finally {
             jdbc.execute("ALTER TABLE wifi_measurements DROP CONSTRAINT force_v2_test_failure");
         }
+        assertThat(acceptedCount(installation)).isEqualTo(19);
         send("wifi", request, 201);
+        assertThat(acceptedCount(installation)).isEqualTo(20);
     }
 
     @Test
@@ -304,7 +320,20 @@ class MeasurementV2IntegrationTest extends AbstractIntegrationTest {
             migrate(isolated, schema, "db/changelog/changes/V1__init_schema.yaml");
             sql.update("INSERT INTO wifi_measurements (id, ping, timestamp) VALUES (456, 19, now())");
             sql.update("INSERT INTO mobile_measurements (id, ping, timestamp) VALUES (789, 25, now())");
+            migrate(isolated, schema, "db/changelog/changes/V2__measurement_submissions.sql");
+            UUID historicalId = UUID.randomUUID();
+            sql.update("INSERT INTO measurement_submissions VALUES (?, 'WIFI', ?)", historicalId, new byte[32]);
+            sql.update("""
+                    INSERT INTO wifi_measurements (id, client_measurement_id, measured_at, timestamp)
+                    VALUES (457, ?, now(), now())
+                    """, historicalId);
             migrate(isolated, schema, "db/changelog/db.changelog-master.yaml");
+
+            assertThat(sql.queryForMap("""
+                    SELECT installation_id, accepted_at FROM measurement_submissions WHERE client_measurement_id=?
+                    """, historicalId)).containsEntry("installation_id", null).containsEntry("accepted_at", null);
+            assertThat(sql.queryForObject("SELECT client_measurement_id FROM wifi_measurements WHERE id=457",
+                    UUID.class)).isEqualTo(historicalId);
 
             assertThat(sql.queryForMap("SELECT ping, client_measurement_id, measured_at, latency_ms FROM wifi_measurements WHERE id=456"))
                     .containsEntry("ping", 19).containsEntry("client_measurement_id", null)
@@ -315,13 +344,144 @@ class MeasurementV2IntegrationTest extends AbstractIntegrationTest {
                     INSERT INTO wifi_measurements (client_measurement_id, measured_at, timestamp)
                     VALUES (?, now(), now())
                     """, id)).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
-            sql.update("INSERT INTO measurement_submissions VALUES (?, 'MOBILE', ?)", id, new byte[32]);
+            sql.update("""
+                    INSERT INTO measurement_submissions (client_measurement_id, transport, payload_hash)
+                    VALUES (?, 'MOBILE', ?)
+                    """, id, new byte[32]);
             String insert = "INSERT INTO mobile_measurements (client_measurement_id, measured_at, timestamp) VALUES (?, now(), now())";
             sql.update(insert, id);
             assertThatThrownBy(() -> sql.update(insert, id)).isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
         } finally {
             jdbc.execute("DROP SCHEMA " + schema + " CASCADE");
         }
+    }
+
+    @Test
+    void sharesMinuteQuotaAcrossTransportsAndReplaysEvenAtTheLimit() throws Exception {
+        var time = freezeQuotaTime();
+        Instant first = time.get();
+        fillMinute(19);
+        String mobile = mobile(UUID.randomUUID(), room(), "null");
+        JsonNode accepted = send("mobile", mobile, 201);
+        UUID denied = UUID.randomUUID();
+        String wifi = wifi(denied, "aa:77:00:00:00:10", "null");
+
+        time.set(first.plusMillis(1250));
+        assertQuota(perform("wifi", wifi), "59");
+        assertThat(count("measurement_submissions", denied)).isZero();
+        assertThat(count("wifi_measurements", denied)).isZero();
+        assertThat(send("mobile", mobile, 200)).isEqualTo(accepted);
+        assertThat(acceptedCount(installation)).isEqualTo(20);
+
+        UUID another = UUID.randomUUID();
+        MvcResult conflict = perform("mobile", mobile, another);
+        assertThat(conflict.getResponse().getStatus()).isEqualTo(409);
+        assertThat(json(conflict).path("code").asText()).isEqualTo("MEASUREMENT_ID_CONFLICT");
+        assertThat(acceptedCount(another)).isZero();
+
+        time.set(first.plusSeconds(60));
+        send("wifi", wifi, 201);
+    }
+
+    @Test
+    void enforcesDailyQuotaAndUsesTheLongerWaitWhenBothWindowsAreFull() throws Exception {
+        var time = freezeQuotaTime();
+        Instant first = time.get();
+        for (int batch = 0; batch < 6; batch++) {
+            time.set(first.plusSeconds(batch * 60L));
+            fillMinute(20);
+        }
+        assertThat(acceptedCount(installation)).isEqualTo(120);
+        UUID id = UUID.randomUUID();
+        String request = wifi(id, "aa:77:00:00:00:10", "null");
+
+        assertQuota(perform("wifi", request), "86100");
+        time.set(first.plusSeconds(360));
+        assertQuota(perform("wifi", request), "86040");
+        time.set(first.plusSeconds(86_400).minusNanos(1000));
+        assertQuota(perform("wifi", request), "1");
+        assertThat(count("measurement_submissions", id)).isZero();
+        time.set(first.plusSeconds(86_400));
+        send("wifi", request, 201);
+    }
+
+    @Test
+    void replayOfHistoricalV2MeasurementConflictsWithoutAssigningOwnership() throws Exception {
+        UUID id = UUID.randomUUID();
+        String request = wifi(id, "aa:77:00:00:00:10", "null");
+        JsonNode response = send("wifi", request, 201);
+        jdbc.update("""
+                UPDATE measurement_submissions SET installation_id = NULL, accepted_at = NULL
+                WHERE client_measurement_id = ?
+                """, id);
+
+        assertError("wifi", request, 409, "MEASUREMENT_ID_CONFLICT");
+        assertThat(acceptedCount(installation)).isZero();
+        assertThat(jdbc.queryForObject("SELECT id FROM wifi_measurements WHERE client_measurement_id = ?",
+                Long.class, id)).isEqualTo(response.path("id").asLong());
+    }
+
+    @Test
+    void concurrentRequestsShareLastSlotWithoutBlockingAnotherInstallation() throws Exception {
+        freezeQuotaTime();
+        fillMinute(19);
+        UUID firstId = UUID.randomUUID();
+        UUID secondId = UUID.randomUUID();
+        UUID another = UUID.randomUUID();
+        long room = room();
+        try (var executor = Executors.newFixedThreadPool(3); var lock = dataSource.getConnection()) {
+            lock.setAutoCommit(false);
+            try (var statement = lock.prepareStatement("""
+                    SELECT installation_id FROM measurement_installations WHERE installation_id = ? FOR NO KEY UPDATE
+                    """)) {
+                statement.setObject(1, installation);
+                statement.executeQuery().close();
+            }
+            var first = executor.submit(() -> perform("wifi", wifi(firstId, "aa:77:00:00:00:10", "null")));
+            var second = executor.submit(() -> perform("mobile", mobile(secondId, room, "null")));
+            try {
+                await().atMost(java.time.Duration.ofSeconds(10)).until(() -> jdbc.queryForObject("""
+                        SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()
+                        AND wait_event_type='Lock' AND query LIKE 'SELECT installation_id FROM measurement_installations%'
+                        """, Long.class) == 2);
+                var independent = executor.submit(() -> perform("mobile", mobile(UUID.randomUUID(), room, "null"), another));
+                assertThat(independent.get(10, TimeUnit.SECONDS).getResponse().getStatus()).isEqualTo(201);
+                lock.commit();
+                MvcResult a = first.get(10, TimeUnit.SECONDS);
+                MvcResult b = second.get(10, TimeUnit.SECONDS);
+                assertThat(java.util.List.of(a.getResponse().getStatus(), b.getResponse().getStatus()))
+                        .containsExactlyInAnyOrder(201, 429);
+                assertQuota(a.getResponse().getStatus() == 429 ? a : b, "60");
+            } finally {
+                lock.rollback();
+            }
+        }
+        assertThat(acceptedCount(installation)).isEqualTo(20);
+        assertThat(acceptedCount(another)).isOne();
+        assertThat(count("measurement_submissions", firstId) + count("measurement_submissions", secondId)).isOne();
+    }
+
+    private AtomicReference<Instant> freezeQuotaTime() {
+        var time = new AtomicReference<>(Instant.parse("2026-06-01T10:00:00Z"));
+        doAnswer(invocation -> time.get()).when(submissions).quotaTime();
+        return time;
+    }
+
+    private void fillMinute(int count) throws Exception {
+        for (int i = 0; i < count; i++) {
+            send("wifi", wifi(UUID.randomUUID(), "aa:77:00:00:00:10", "null"), 201);
+        }
+    }
+
+    private long acceptedCount(UUID installationId) {
+        return jdbc.queryForObject("SELECT count(*) FROM measurement_submissions WHERE installation_id = ?",
+                Long.class, installationId);
+    }
+
+    private void assertQuota(MvcResult result, String retryAfter) throws Exception {
+        assertThat(result.getResponse().getStatus()).isEqualTo(429);
+        assertThat(result.getResponse().getHeader("Retry-After")).isEqualTo(retryAfter);
+        assertThat(json(result)).isEqualTo(mapper.createObjectNode().put("code", "MEASUREMENT_QUOTA_EXCEEDED"));
     }
 
     private void migrate(DataSource source, String schema, String changelog) throws Exception {
@@ -357,10 +517,12 @@ class MeasurementV2IntegrationTest extends AbstractIntegrationTest {
     }
 
     private JsonNode heatmap(String transport, long room, String from, String to) throws Exception {
-        MvcResult result = mvc.perform(get("/api/heatmap/" + transport).param("from", from).param("to", to)).andReturn();
+        MvcResult result = standaloneSetup(heatmapController).build()
+                .perform(get("/api/heatmap/" + transport).param("from", from).param("to", to)).andReturn();
         assertThat(result.getResponse().getStatus()).isEqualTo(200);
         for (JsonNode entry : json(result)) {
             if (entry.path("auditoriumId").asLong() == room) {
+                assertThat(entry.has("installationId")).isFalse();
                 return entry;
             }
         }
@@ -392,7 +554,13 @@ class MeasurementV2IntegrationTest extends AbstractIntegrationTest {
     }
 
     private MvcResult perform(String transport, String input) throws Exception {
-        return mvc.perform(post("/api/v2/measurements/" + transport).contentType(APPLICATION_JSON).content(input)).andReturn();
+        return perform(transport, input, installation);
+    }
+
+    private MvcResult perform(String transport, String input, UUID installationId) throws Exception {
+        return mvc.perform(post("/api/v2/measurements/" + transport)
+                .header("X-Installation-Id", installationId.toString())
+                .contentType(APPLICATION_JSON).content(input)).andReturn();
     }
 
     private JsonNode json(MvcResult result) throws Exception {

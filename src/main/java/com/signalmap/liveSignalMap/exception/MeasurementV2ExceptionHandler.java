@@ -3,6 +3,7 @@ package com.signalmap.liveSignalMap.exception;
 import com.signalmap.liveSignalMap.controller.MeasurementV2Controller;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -25,7 +26,13 @@ public class MeasurementV2ExceptionHandler {
 
     @ExceptionHandler(MeasurementV2Exception.class)
     public ResponseEntity<Error> contractError(MeasurementV2Exception exception) {
-        return response(exception.getCode());
+        var code = exception.getCode();
+        if (code == MEASUREMENT_QUOTA_EXCEEDED) {
+            return ResponseEntity.status(code.getStatus())
+                    .header(HttpHeaders.RETRY_AFTER, Long.toString(exception.getRetryAfterSeconds()))
+                    .body(new Error(code.name()));
+        }
+        return response(code);
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
@@ -39,11 +46,11 @@ public class MeasurementV2ExceptionHandler {
             if (cause instanceof SQLTransientConnectionException
                     || cause instanceof SQLException sql && sql.getSQLState() != null
                     && TEMPORARY_SQL_STATES.contains(sql.getSQLState())) {
-                log.warn("Временная недоступность при сохранении измерения v2", exception);
+                log.warn("Временная недоступность при сохранении измерения v2 ({})", cause.getClass().getSimpleName());
                 return response(TEMPORARY_UNAVAILABLE);
             }
         }
-        log.error("Ошибка сохранения измерения v2", exception);
+        log.error("Ошибка сохранения измерения v2 ({})", exception.getClass().getSimpleName());
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(new Error("INTERNAL_ERROR"));
     }
 

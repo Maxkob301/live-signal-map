@@ -58,7 +58,8 @@ class AuditoriumControllerTest extends AbstractIntegrationTest {
 
     @Test
     void shouldGetAllAuditoriums() throws Exception {
-        mockMvc.perform(get("/api/auditoriums"))
+        mockMvc.perform(get("/api/auditoriums")
+                        .with(httpBasic("test-admin", "test-password-123")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray());
     }
@@ -97,7 +98,8 @@ class AuditoriumControllerTest extends AbstractIntegrationTest {
 
         Auditorium saved = auditoriumRepository.save(auditorium);
 
-        mockMvc.perform(get("/api/auditoriums/{id}", saved.getId()))
+        mockMvc.perform(get("/api/auditoriums/{id}", saved.getId())
+                        .with(httpBasic("test-admin", "test-password-123")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(saved.getId()))
                 .andExpect(jsonPath("$.name").value("312"))
@@ -109,7 +111,8 @@ class AuditoriumControllerTest extends AbstractIntegrationTest {
     void shouldReturnNotFoundWhenAuditoriumDoesNotExist() throws Exception {
         long nonexistentId = Long.MAX_VALUE;
 
-        mockMvc.perform(get("/api/auditoriums/{id}", nonexistentId))
+        mockMvc.perform(get("/api/auditoriums/{id}", nonexistentId)
+                        .with(httpBasic("test-admin", "test-password-123")))
                 .andExpect(status().isNotFound());
     }
 
@@ -206,7 +209,8 @@ class AuditoriumControllerTest extends AbstractIntegrationTest {
     void shouldReturnErrorResponseWhenAuditoriumNotFound() throws Exception {
         long nonexistentId = Long.MAX_VALUE;
 
-        mockMvc.perform(get("/api/auditoriums/{id}", nonexistentId))
+        mockMvc.perform(get("/api/auditoriums/{id}", nonexistentId)
+                        .with(httpBasic("test-admin", "test-password-123")))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
                 .andExpect(jsonPath("$.error").value("Not Found"))

@@ -10,6 +10,7 @@ import org.springframework.stereotype.Repository;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Optional;
 import java.util.UUID;
 
 @Repository
@@ -40,9 +41,41 @@ public class MeasurementSubmissionRepository {
 
     public StoredSubmission findSubmission(UUID id) {
         return jdbc.sql("""
-                SELECT transport, payload_hash FROM measurement_submissions WHERE client_measurement_id = :id
+                SELECT transport, payload_hash, installation_id FROM measurement_submissions WHERE client_measurement_id = :id
                 """).param("id", id).query((rs, row) ->
-                new StoredSubmission(rs.getString("transport"), rs.getBytes("payload_hash"))).single();
+                new StoredSubmission(rs.getString("transport"), rs.getBytes("payload_hash"),
+                        rs.getObject("installation_id", UUID.class))).single();
+    }
+
+    public void lockInstallation(UUID installationId) {
+        jdbc.sql("""
+                INSERT INTO measurement_installations (installation_id) VALUES (:id) ON CONFLICT DO NOTHING
+                """).param("id", installationId).update();
+        jdbc.sql("""
+                SELECT installation_id FROM measurement_installations WHERE installation_id = :id FOR NO KEY UPDATE
+                """).param("id", installationId).query(UUID.class).single();
+    }
+
+    public Instant quotaTime() {
+        return jdbc.sql("SELECT clock_timestamp()").query(OffsetDateTime.class).single().toInstant();
+    }
+
+    public Optional<Instant> quotaThreshold(UUID installationId, Instant cutoff, int limit) {
+        return jdbc.sql("""
+                SELECT accepted_at FROM measurement_submissions
+                WHERE installation_id = :id AND accepted_at > :cutoff
+                ORDER BY accepted_at DESC
+                LIMIT 1 OFFSET :offset
+                """).param("id", installationId).param("cutoff", cutoff.atOffset(ZoneOffset.UTC))
+                .param("offset", limit - 1).query(OffsetDateTime.class).optional().map(OffsetDateTime::toInstant);
+    }
+
+    public void markAccepted(UUID id, UUID installationId, Instant acceptedAt) {
+        jdbc.sql("""
+                UPDATE measurement_submissions SET installation_id = :installation, accepted_at = :acceptedAt
+                WHERE client_measurement_id = :id
+                """).param("id", id).param("installation", installationId)
+                .param("acceptedAt", acceptedAt.atOffset(ZoneOffset.UTC)).update();
     }
 
     public MeasurementV2Response findMeasurement(UUID id, String transport) {
@@ -90,7 +123,7 @@ public class MeasurementSubmissionRepository {
                 .param("download", metrics.download()).param("upload", metrics.upload()).param("latency", metrics.latency());
     }
 
-    public record StoredSubmission(String transport, byte[] hash) {}
+    public record StoredSubmission(String transport, byte[] hash, UUID installationId) {}
 
     public record Metrics(Instant measuredAt, double download, double upload, Double latency) {}
 }

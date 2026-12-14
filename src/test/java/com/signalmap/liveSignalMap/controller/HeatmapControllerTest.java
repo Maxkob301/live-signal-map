@@ -5,30 +5,27 @@ import com.signalmap.liveSignalMap.entity.Auditorium;
 import com.signalmap.liveSignalMap.entity.MobileMeasurement;
 import com.signalmap.liveSignalMap.entity.WifiMeasurement;
 import com.signalmap.liveSignalMap.repository.AuditoriumRepository;
-import com.signalmap.liveSignalMap.repository.HeatmapQueryRepository;
 import com.signalmap.liveSignalMap.repository.MobileMeasurementRepository;
 import com.signalmap.liveSignalMap.repository.WifiMeasurementRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.LocalDateTime;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@AutoConfigureMockMvc
 class HeatmapControllerTest extends AbstractIntegrationTest {
 
-    @Autowired
-    private MockMvc mockMvc;
+    private MockMvc legacyHeatmap;
 
     @Autowired
-    private HeatmapQueryRepository heatmapRepository;  // если нужен
+    private HeatmapController controller;
 
     @Autowired
     private AuditoriumRepository auditoriumRepository;
@@ -47,6 +44,7 @@ class HeatmapControllerTest extends AbstractIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        legacyHeatmap = standaloneSetup(controller).build();
         wifiMeasurementRepository.deleteAll();
         mobileMeasurementRepository.deleteAll();
         jdbcTemplate.update("DELETE FROM auditorium_map_regions");
@@ -63,7 +61,7 @@ class HeatmapControllerTest extends AbstractIntegrationTest {
         createWifi(auditorium.getId(), 60.0, 12.0, 10, -55);
         createWifi(auditorium.getId(), 55.0, 11.0, 12, -58);
 
-        mockMvc.perform(get("/api/heatmap/wifi")
+        legacyHeatmap.perform(get("/api/heatmap/wifi")
                         .param("from", from.toString())
                         .param("to", to.toString()))
                 .andExpect(status().isOk())
@@ -80,7 +78,7 @@ class HeatmapControllerTest extends AbstractIntegrationTest {
         createMobile(auditorium.getId(), "MTS", 30.0, 6.0, 25);
         createMobile(auditorium.getId(), "MTS", 35.0, 7.0, 20);
 
-        mockMvc.perform(get("/api/heatmap/mobile")
+        legacyHeatmap.perform(get("/api/heatmap/mobile")
                         .param("from", from.toString())
                         .param("to", to.toString()))
                 .andExpect(status().isOk())
@@ -101,7 +99,7 @@ class HeatmapControllerTest extends AbstractIntegrationTest {
         createWifi(auditorium.getId(), 55.0, 11.0, 12, -58);
         createWifi(auditorium.getId(), 58.0, 11.0, 13, -57);
 
-        mockMvc.perform(get("/api/heatmap/wifi")
+        legacyHeatmap.perform(get("/api/heatmap/wifi")
                         .param("from", from.toString())
                         .param("to", to.toString()))
                 .andExpect(status().isOk())
