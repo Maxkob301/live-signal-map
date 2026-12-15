@@ -38,6 +38,98 @@ docker-compose up --build
 ### Run locally
 ./mvnw spring-boot:run
 
+## Production на VPS
+
+Команды выполняются в Bash из корня backend-репозитория на Ubuntu 24.04.
+Для HTTPS подготовьте DNS-запись API и сертификат с приватным ключом для этого домена.
+
+### Настройка окружения
+
+```bash
+sudo apt-get update
+sudo apt-get install -y nginx apache2-utils openssl
+(
+  set -euo pipefail
+  set -o noclobber
+  umask 077
+  admin_hash=$(htpasswd -nBC 10 admin)
+  postgres_password=$(openssl rand -hex 32)
+  printf "ADMIN_USERNAME=admin\nADMIN_PASSWORD_HASH='%s'\nPOSTGRES_PASSWORD=%s\n" \
+    "${admin_hash#admin:}" "$postgres_password" > .env
+)
+chmod 600 .env
+```
+
+`htpasswd` запросит пароль администратора интерактивно и создаст BCrypt-хеш
+с префиксом `$2y$`, который принимает текущий `BCryptPasswordEncoder`.
+Если заполняете `.env` вручную, заключите весь хеш в одинарные кавычки.
+Оставьте каждый знак `$` в исходном виде. Compose снимет кавычки и передаст
+хеш приложению без подстановки. При создании файла блок выше остановится,
+если `.env` уже существует. Используйте тот же пароль PostgreSQL при повторном
+запуске с существующим томом. PostgreSQL применяет `POSTGRES_PASSWORD` при
+первичной инициализации тома.
+
+### Запуск и проверка
+
+```bash
+chmod +x mvnw
+docker compose --env-file .env -f docker-compose.prod.yaml config --quiet
+docker compose --env-file .env -f docker-compose.prod.yaml up -d --build --wait --wait-timeout 180
+docker compose --env-file .env -f docker-compose.prod.yaml ps
+curl -fsS http://127.0.0.1:8081/actuator/health
+```
+
+Ожидаемый ответ API — `{"status":"UP"}`. Проверка учитывает доступность PostgreSQL.
+Compose создаёт том `livesignalmap-prod_postgres-data` для production.
+
+Создайте `/etc/nginx/sites-available/livesignalmap`. Подставьте свой домен и
+пути к цепочке сертификатов и приватному ключу.
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name api.example.com;
+
+    ssl_certificate /etc/letsencrypt/live/api.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/api.example.com/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:8081;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+```bash
+sudo ln -s /etc/nginx/sites-available/livesignalmap /etc/nginx/sites-enabled/livesignalmap
+sudo nginx -t && sudo systemctl reload nginx
+curl -fsS https://api.example.com/actuator/health
+```
+
+### Резервное копирование и остановка
+
+Создайте дамп PostgreSQL перед остановкой. Команда сохраняет итоговый файл
+после успешного завершения `pg_dump`.
+
+```bash
+(
+  set -e
+  umask 077
+  backup_dir="$HOME/livesignalmap-backups"
+  mkdir -p "$backup_dir"
+  backup=$(mktemp "$backup_dir/signalmap-$(date -u +%Y%m%dT%H%M%SZ).XXXXXX")
+  trap 'rm -f -- "$backup"' EXIT
+  docker compose --env-file .env -f docker-compose.prod.yaml exec -T db \
+    pg_dump -U signalmap -d signalmap -Fc > "$backup"
+  mv -- "$backup" "$backup.dump"
+)
+docker compose --env-file .env -f docker-compose.prod.yaml down
+```
+
+`down` сохраняет именованный том PostgreSQL.
+
 ## 🔌 API Endpoints
 
 | Method | Endpoint | Access |
@@ -61,7 +153,7 @@ authenticated clients, including ADMIN.
 Admin routes require HTTP Basic authentication. Legacy measurement POST routes,
 Swagger UI, OpenAPI and other Actuator routes are blocked. The Compose app
 healthcheck uses `GET /actuator/health`, which returns only the overall status
-and does not query PostgreSQL.
+and checks PostgreSQL in production.
 
 ## 🧪 Testing
 

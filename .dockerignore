@@ -1,9 +1,22 @@
-target/
-.git/
-.idea/
-*.iml
-.mvn/wrapper/maven-wrapper.jar
-*.log
-README.md
-docker-compose.yml
-.github/
+# Only the Maven build inputs and Dockerfile are needed in the context.
+**
+!Dockerfile
+!pom.xml
+!mvnw
+!mvnw.cmd
+!.mvn/
+!.mvn/**
+!src/
+!src/**
+
+# Keep secret files and Compose configurations out of the context.
+**/.env
+**/.env.*
+**/.env-*
+**/.env_*
+**/*.env
+**/*.env.*
+**/compose*.yaml
+**/compose*.yml
+**/docker-compose*.yaml
+**/docker-compose*.yml
